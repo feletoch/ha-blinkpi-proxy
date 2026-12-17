@@ -1,0 +1,5 @@
+"""Constants for the BlinkPi proxy integration."""
+DOMAIN = "blinkpi"
+CONF_URL = "url"
+CONF_TOKEN = "token"
+DEFAULT_URL = "http://192.168.1.166:8080"

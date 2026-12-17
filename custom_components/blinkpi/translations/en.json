@@ -1,0 +1,19 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "BlinkPi proxy",
+        "description": "Proxies the BlinkPi clip API through Home Assistant at /api/blinkpi/<token>/... so a Lovelace card can load clips and thumbnails over HTTPS and remotely. The token is an arbitrary secret path segment.",
+        "data": {
+          "url": "BlinkPi base URL",
+          "token": "Proxy path token"
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Enter an http:// or https:// URL",
+      "invalid_token": "The token cannot be empty",
+      "cannot_connect": "Could not reach /api/clips at that URL"
+    }
+  }
+}

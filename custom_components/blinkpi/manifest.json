@@ -1,0 +1,11 @@
+{
+  "domain": "blinkpi",
+  "name": "BlinkPi proxy",
+  "codeowners": ["@feletoch"],
+  "config_flow": true,
+  "dependencies": ["http"],
+  "documentation": "https://github.com/feletoch/ha-blinkpi-proxy",
+  "iot_class": "local_polling",
+  "requirements": [],
+  "version": "1.0.0"
+}
