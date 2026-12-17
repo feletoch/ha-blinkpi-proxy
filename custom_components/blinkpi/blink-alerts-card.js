@@ -160,18 +160,26 @@ class BlinkAlertsCard extends HTMLElement {
    * 170 px postage stamps on a big display. Evaluates 1..8 columns against the height this card
    * actually has (viewport minus the card's top offset) and keeps the closest fit, never letting
    * a tile go below ~150 px wide.
+   *
+   * The count is based on the initial number of events (event_count), NOT on how many have been
+   * loaded since: otherwise "Load more" adds columns to keep the total height near the viewport
+   * and every thumbnail gets smaller. Recompute only when the card width changes (rotate/resize).
    */
   _layout() {
     const grid = this._root && this._root.getElementById("grid");
     if (!grid) return;
     const gap = 8;
     const width = this.clientWidth || (typeof window !== "undefined" && window.innerWidth) || 1200;
+    if (this._cols && this._colsWidth === width) {
+      grid.style.gridTemplateColumns = `repeat(${this._cols}, minmax(0, 1fr))`;
+      return;
+    }
     const top = typeof this.getBoundingClientRect === "function" ? (this.getBoundingClientRect().top || 0) : 0;
     const vh = (typeof window !== "undefined" && window.innerHeight) || 900;
     const availH = Math.max(260, vh - top - 16);
     const all = this._items_cache || [];
-    const shown = Math.min(this._shown || 0, all.length);
-    const n = Math.max(1, shown + (all.length > shown ? 1 : 0));   // +1 row item for the Load more button
+    const initial = this._config && Number(this._config.event_count) > 0 ? Number(this._config.event_count) : 12;
+    const n = Math.max(1, initial + 1);   // +1 item for the Load more button
     const maxCols = Math.max(1, Math.min(8, Math.floor((width + gap) / (150 + gap))));
     let bestCols = 1, bestScore = Infinity;
     for (let cols = 1; cols <= maxCols; cols++) {
@@ -183,6 +191,8 @@ class BlinkAlertsCard extends HTMLElement {
       const score = Math.abs(total - availH) + (cols < 2 && width > 520 ? 500 : 0);
       if (score < bestScore) { bestScore = score; bestCols = cols; }
     }
+    this._cols = bestCols;
+    this._colsWidth = width;
     grid.style.gridTemplateColumns = `repeat(${bestCols}, minmax(0, 1fr))`;
   }
 
