@@ -244,7 +244,9 @@ class BlinkAlertsCard extends HTMLElement {
 
   async _loadBlink() {
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 4000);
+    // The Pi Zero W takes 2-6 s to build /api/clips once the clip list grows (500+ clips),
+    // so a 4 s abort made a healthy Pi show as "BlinkPi offline".
+    const timer = setTimeout(() => ctl.abort(), 15000);
     try {
       const r = await fetch(this._config.blink_url + "/api/clips", { cache: "no-store", signal: ctl.signal });
       if (!r.ok) throw new Error("HTTP " + r.status);
