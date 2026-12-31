@@ -115,6 +115,7 @@ class BlinkAlertsCard extends HTMLElement {
           .tl-range { width: 100%; margin: 0; height: 18px; }
           .tl.in-event .tl-band { background: rgba(255,159,10,.45); border-color: rgba(255,159,10,.9); }
           .tl-label { font-size: 11px; color: var(--secondary-text-color, #aaa); margin-top: 2px; font-variant-numeric: tabular-nums; }
+          .tl.no-codec .tl-range { display: none; }
           .panel img.big { width: 100%; border-radius: 10px; display: block; }
           .close {
             float: right; border: 0; background: transparent; color: var(--primary-text-color, #eee);
@@ -516,6 +517,24 @@ class BlinkAlertsCard extends HTMLElement {
           } else {
             buf = new Blob([await resp.arrayBuffer()], { type: "video/mp4" });
           }
+          try {
+            const head = new Uint8Array(await buf.slice(0, 65536).arrayBuffer());
+            let tag = "";
+            for (let i = 0; i + 4 <= head.length; i++) {
+              const c = String.fromCharCode(head[i], head[i + 1], head[i + 2], head[i + 3]);
+              if (c === "hev1" || c === "hvc1") { tag = "hevc"; break; }
+              if (c === "avc1" || c === "avcC") { tag = "h264"; break; }
+            }
+            if (tag === "hevc") {
+              const probe = document.createElement("video");
+              const can = !!(probe.canPlayType && probe.canPlayType('video/mp4; codecs="hev1.1.6.L150"'));
+              if (!can) {
+                label.textContent = "This browser can't decode HEVC (H.265) video — Firefox can't play Frigate clips. Open the Alerts page in Chrome, Edge or Safari.";
+                tl.classList.add("no-codec");
+                return;
+              }
+            }
+          } catch (e) {}
           vid.src = URL.createObjectURL(buf);
           const pr = vid.play();
           if (pr && pr.catch) pr.catch(() => { vid.muted = true; vid.play().catch(() => {}); });
