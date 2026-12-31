@@ -4,13 +4,18 @@ from __future__ import annotations
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_TOKEN, CONF_URL, DOMAIN
+from .const import CONF_FRIGATE_URL, CONF_TOKEN, CONF_URL, DEFAULT_FRIGATE_URL, DOMAIN
 from .views import BlinkPiViews
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Register the proxy views and the card JS for this entry."""
-    views = BlinkPiViews(hass, entry.data[CONF_URL], entry.data[CONF_TOKEN])
+    views = BlinkPiViews(
+        hass,
+        entry.data[CONF_URL],
+        entry.data[CONF_TOKEN],
+        entry.data.get(CONF_FRIGATE_URL, DEFAULT_FRIGATE_URL),
+    )
     views.register()
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = views
     return True

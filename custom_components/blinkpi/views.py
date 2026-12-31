@@ -18,6 +18,8 @@ from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+from .ranges import frigate_range_url
+
 _LOGGER = logging.getLogger(__name__)
 
 CLIPS_TIMEOUT = aiohttp.ClientTimeout(total=20, sock_connect=10, sock_read=15)
@@ -95,6 +97,46 @@ class BlinkFileView(_BlinkView):
             return web.Response(status=502, text=f"blinkpi unreachable: {err}")
 
 
+class FrigateClipView(_BlinkView):
+    """Proxy a Frigate time-range recording clip, preserving Range so seeking works."""
+
+    def __init__(self, hass: HomeAssistant, frigate_base: str, token: str) -> None:
+        super().__init__(hass, frigate_base, token, f"api:blinkpi:{token[:8]}:frigate-clip")
+        self.url = f"/api/blinkpi/{token}/frigate-clip"
+
+    async def get(self, request: web.Request) -> web.StreamResponse:
+        camera = request.query.get("camera", "")
+        try:
+            start = int(float(request.query.get("start", "")))
+            end = int(float(request.query.get("end", "")))
+        except (TypeError, ValueError):
+            return web.Response(status=400, text="start/end must be unix seconds")
+        if not camera or end <= start:
+            return web.Response(status=400, text="camera and end>start required")
+        upstream = frigate_range_url(self.base, camera, start, end)
+        headers: dict[str, str] = {}
+        rng = request.headers.get("Range")
+        if rng:
+            headers["Range"] = rng
+        try:
+            async with self.session.get(upstream, headers=headers, timeout=FILE_TIMEOUT) as resp:
+                if resp.status not in (200, 206):
+                    return web.Response(status=resp.status, text="frigate returned an error")
+                response = web.StreamResponse(status=resp.status)
+                for h in _PASS_HEADERS:
+                    v = resp.headers.get(h)
+                    if v:
+                        response.headers[h] = v
+                await response.prepare(request)
+                async for chunk in resp.content.iter_chunked(64 * 1024):
+                    await response.write(chunk)
+                await response.write_eof()
+                return response
+        except (aiohttp.ClientError, TimeoutError) as err:
+            _LOGGER.debug("frigate clip proxy failed: %s", err)
+            return web.Response(status=502, text=f"frigate unreachable: {err}")
+
+
 class BlinkCardView(_BlinkView):
     """Serve the matching blink-alerts-card.js (bundled with this integration) at a same-origin path.
 
@@ -119,12 +161,19 @@ class BlinkCardView(_BlinkView):
 class BlinkPiViews:
     """The views for one config entry."""
 
-    def __init__(self, hass: HomeAssistant, base: str, token: str) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        base: str,
+        token: str,
+        frigate_base: str = "http://192.168.1.99:5001",
+    ) -> None:
         self._views = [
             BlinkClipsView(hass, base, token),
             BlinkFileView(hass, base, token, "thumbnail"),
             BlinkFileView(hass, base, token, "clip"),
             BlinkCardView(hass, base, token),
+            FrigateClipView(hass, frigate_base, token),
         ]
 
     def register(self) -> None:
