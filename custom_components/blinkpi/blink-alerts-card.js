@@ -408,7 +408,7 @@ class BlinkAlertsCard extends HTMLElement {
       if (e.has_clip) {
         if (rangeUrl) {
           h += `<h4>Frigate clip · ${this._esc(this._fmtTime(e.start_time))} (${this._esc(this._config.pad_seconds)}s each side)</h4>`;
-          h += `<video class="tl-video" controls autoplay playsinline data-eventclip="${base}${id}/clip.mp4" src="${this._esc(rangeUrl)}"></video>`;
+          h += `<video class="tl-video" controls autoplay playsinline data-eventclip="${base}${id}/clip.mp4" data-rangeurl="${this._esc(rangeUrl)}"></video>`;
           h += `<div class="tl" data-start="${Math.floor(e.start_time) - (Number(this._config.pad_seconds) || 0)}" data-end="${Math.ceil(e.end_time) + (Number(this._config.pad_seconds) || 0)}" data-evstart="${e.start_time}" data-evend="${e.end_time}">` +
                `<input class="tl-range" type="range" min="0" max="100" step="0.05" value="0" aria-label="Seek">` +
                `<div class="tl-label"></div></div>`;
@@ -437,13 +437,15 @@ class BlinkAlertsCard extends HTMLElement {
     });
     if (vids.length) {
       const primary = vids[0];
-      const pr = primary.play();
-      if (pr && pr.catch) {
-        pr.catch(() => {
-          primary.muted = true;
-          const pr2 = primary.play();
-          if (pr2 && pr2.catch) pr2.catch(() => {});
-        });
+      if (!(primary.dataset && primary.dataset.rangeurl)) {
+        const pr = primary.play();
+        if (pr && pr.catch) {
+          pr.catch(() => {
+            primary.muted = true;
+            const pr2 = primary.play();
+            if (pr2 && pr2.catch) pr2.catch(() => {});
+          });
+        }
       }
     }
   }
@@ -487,6 +489,36 @@ class BlinkAlertsCard extends HTMLElement {
     };
     vid.addEventListener("error", fallback);
     vid.addEventListener("loadedmetadata", paint);
+    const rangeUrl = vid.dataset.rangeurl;
+    if (rangeUrl) {
+      (async () => {
+        try {
+          label.textContent = "Loading padded clip…";
+          const resp = await fetch(rangeUrl, { cache: "no-store" });
+          if (!resp.ok) throw new Error("HTTP " + resp.status);
+          let buf;
+          if (resp.body && resp.body.getReader) {
+            const chunks = [];
+            let got = 0;
+            const reader = resp.body.getReader();
+            for (;;) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              chunks.push(value);
+              got += value.length;
+              label.textContent = `Loading padded clip… ${(got / 1048576).toFixed(1)} MB`;
+            }
+            buf = new Blob(chunks, { type: "video/mp4" });
+          } else {
+            buf = new Blob([await resp.arrayBuffer()], { type: "video/mp4" });
+          }
+          vid.src = URL.createObjectURL(buf);
+          vid.play().catch(() => {});
+        } catch (err) {
+          fallback();
+        }
+      })();
+    }
   }
 
   _closeViewer() {
