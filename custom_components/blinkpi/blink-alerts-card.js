@@ -513,7 +513,8 @@ class BlinkAlertsCard extends HTMLElement {
             buf = new Blob([await resp.arrayBuffer()], { type: "video/mp4" });
           }
           vid.src = URL.createObjectURL(buf);
-          vid.play().catch(() => {});
+          const pr = vid.play();
+          if (pr && pr.catch) pr.catch(() => { vid.muted = true; vid.play().catch(() => {}); });
         } catch (err) {
           fallback();
         }
