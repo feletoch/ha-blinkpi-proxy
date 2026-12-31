@@ -1,7 +1,7 @@
 // Blink + Frigate Alerts — merged alert grid for Home Assistant
 // Pairs a Frigate detection with the Blink clip recorded around the same time.
 console.info(
-  "%c BLINK-FRIGATE-ALERTS %c v1.3 ",
+  "%c BLINK-FRIGATE-ALERTS %c v1.4 ",
   "background:#0a84ff;color:#fff;border-radius:3px 0 0 3px;padding:2px 4px",
   "background:#333;color:#fff;border-radius:0 3px 3px 0;padding:2px 4px",
 );
@@ -20,6 +20,8 @@ class BlinkAlertsCard extends HTMLElement {
         pair_window: 30,
         max_height: "calc(100vh - 70px)",
         title: "Recent alerts",
+        pad_seconds: 60,
+        frigate_proxy_base: "",
       },
       config || {},
     );
@@ -39,6 +41,7 @@ class BlinkAlertsCard extends HTMLElement {
       event_count: 12,
       blink_url: "http://192.168.1.166:8080",
       pair_window: 30,
+      pad_seconds: 60,
     };
   }
 
@@ -107,6 +110,11 @@ class BlinkAlertsCard extends HTMLElement {
           .panel .sub { color: var(--secondary-text-color, #aaa); font-size: 12px; margin-bottom: 10px; }
           .panel h4 { margin: 12px 0 4px; font-size: 13px; font-weight: 600; color: var(--secondary-text-color, #bbb); }
           .panel video { width: 100%; max-height: 56vh; background: #000; border-radius: 10px; display: block; }
+          .tl { position: relative; margin-top: 8px; padding: 4px 0 2px; }
+          .tl-band { position: absolute; top: 4px; height: 10px; border-radius: 3px; background: rgba(10,132,255,.35); border: 1px solid rgba(10,132,255,.8); pointer-events: none; }
+          .tl-range { width: 100%; margin: 0; height: 18px; }
+          .tl.in-event .tl-band { background: rgba(255,159,10,.45); border-color: rgba(255,159,10,.9); }
+          .tl-label { font-size: 11px; color: var(--secondary-text-color, #aaa); margin-top: 2px; font-variant-numeric: tabular-nums; }
           .panel img.big { width: 100%; border-radius: 10px; display: block; }
           .close {
             float: right; border: 0; background: transparent; color: var(--primary-text-color, #eee);
@@ -328,6 +336,15 @@ class BlinkAlertsCard extends HTMLElement {
     return `/api/frigate/${encodeURIComponent(this._config.frigate_client_id)}/notifications/`;
   }
 
+  _frigateRangeUrl(e) {
+    const base = this._config.frigate_proxy_base;
+    const pad = Number(this._config.pad_seconds) || 0;
+    if (!base || !pad || !e || e.start_time == null || e.end_time == null) return null;
+    const start = Math.floor(Number(e.start_time) - pad);
+    const end = Math.ceil(Number(e.end_time) + pad);
+    return `${base}?camera=${encodeURIComponent(e.camera)}&start=${start}&end=${end}`;
+  }
+
   _thumbUrl(item) {
     if (item.kind === "blink") {
       return this._config.blink_url + "/thumbnail/" + encodeURI(item.clip.rel_path);
@@ -387,8 +404,17 @@ class BlinkAlertsCard extends HTMLElement {
       h += `<h3>${this._esc(e.label || "detection")}${e.sub_label ? " · " + this._esc(e.sub_label) : ""}</h3>`;
       h += `<div class="sub">${this._esc(e.camera)} · ${this._esc(this._fmtDate(e.start_time))} ${this._esc(this._fmtTime(e.start_time))} · ${this._esc(this._fmtDur(e.start_time, e.end_time))}</div>`;
       const id = encodeURIComponent(e.id);
+      const rangeUrl = this._frigateRangeUrl(e);
       if (e.has_clip) {
-        h += `<h4>Frigate clip</h4><video controls autoplay playsinline src="${base}${id}/clip.mp4"></video>`;
+        if (rangeUrl) {
+          h += `<h4>Frigate clip · ${this._esc(this._fmtTime(e.start_time))} (${this._esc(this._config.pad_seconds)}s each side)</h4>`;
+          h += `<video class="tl-video" controls autoplay playsinline data-eventclip="${base}${id}/clip.mp4" src="${this._esc(rangeUrl)}"></video>`;
+          h += `<div class="tl" data-start="${Math.floor(e.start_time) - (Number(this._config.pad_seconds) || 0)}" data-end="${Math.ceil(e.end_time) + (Number(this._config.pad_seconds) || 0)}" data-evstart="${e.start_time}" data-evend="${e.end_time}">` +
+               `<input class="tl-range" type="range" min="0" max="100" step="0.05" value="0" aria-label="Seek">` +
+               `<div class="tl-label"></div></div>`;
+        } else {
+          h += `<h4>Frigate clip</h4><video controls autoplay playsinline src="${base}${id}/clip.mp4"></video>`;
+        }
       } else {
         h += `<h4>Frigate snapshot</h4><img class="big" src="${base}${id}/snapshot.jpg" alt="">`;
       }
@@ -401,6 +427,7 @@ class BlinkAlertsCard extends HTMLElement {
       h += `<video controls autoplay playsinline src="${this._esc(this._config.blink_url + "/clip/" + encodeURI(c.rel_path))}"></video>`;
     }
     panel.innerHTML = h;
+    this._wireTimeline(panel);
     viewer.hidden = false;
     const vids = panel.querySelectorAll ? Array.from(panel.querySelectorAll("video")) : [];
     vids.forEach((v) => {
@@ -419,6 +446,47 @@ class BlinkAlertsCard extends HTMLElement {
         });
       }
     }
+  }
+
+  _wireTimeline(panel) {
+    const vid = panel.querySelector ? panel.querySelector("video.tl-video") : null;
+    const tl = panel.querySelector ? panel.querySelector(".tl") : null;
+    if (!vid || !tl) return;
+    const range = tl.querySelector(".tl-range");
+    const label = tl.querySelector(".tl-label");
+    if (!range || !label) return;
+    const ws = Number(tl.dataset.start), we = Number(tl.dataset.end);
+    const es = Number(tl.dataset.evstart), ee = Number(tl.dataset.evend);
+    const dur = Math.max(1, we - ws);
+    const doc = tl.ownerDocument || document;
+    const band = doc.createElement("div");
+    band.className = "tl-band";
+    band.style.left = `${((es - ws) / dur) * 100}%`;
+    band.style.width = `${Math.max(0.5, ((ee - es) / dur) * 100)}%`;
+    tl.insertBefore(band, range);
+    const fmt = (s) => {
+      const d = new Date(Number(s) * 1000);
+      return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    };
+    const paint = () => {
+      const t = vid.currentTime || 0;
+      range.max = String(Math.max(1, Math.min(dur, vid.duration || dur)));
+      range.value = String(Math.min(t, Number(range.max)));
+      const inEvent = t >= (es - ws) && t <= (ee - ws);
+      tl.classList.toggle("in-event", inEvent);
+      label.textContent = `${fmt(ws + t)} · ${inEvent ? "event" : (t < es - ws ? "before" : "after")} · ${Math.max(0, Math.round(t - (es - ws)))}s from event start`;
+    };
+    vid.addEventListener("timeupdate", paint);
+    range.addEventListener("input", () => { vid.currentTime = Number(range.value); });
+    const fallback = () => {
+      const clip = vid.dataset.eventclip;
+      if (!clip || vid.dataset.fellback) return;
+      vid.dataset.fellback = "1";
+      vid.src = clip;
+      tl.style.display = "none";
+    };
+    vid.addEventListener("error", fallback);
+    vid.addEventListener("loadedmetadata", paint);
   }
 
   _closeViewer() {
