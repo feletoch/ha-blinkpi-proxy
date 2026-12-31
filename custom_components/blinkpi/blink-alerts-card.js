@@ -20,7 +20,7 @@ class BlinkAlertsCard extends HTMLElement {
         pair_window: 30,
         max_height: "calc(100vh - 70px)",
         title: "Recent alerts",
-        pad_seconds: 60,
+        pad_seconds: 30,
         frigate_proxy_base: "",
       },
       config || {},
@@ -41,7 +41,7 @@ class BlinkAlertsCard extends HTMLElement {
       event_count: 12,
       blink_url: "http://192.168.1.166:8080",
       pair_window: 30,
-      pad_seconds: 60,
+      pad_seconds: 30,
     };
   }
 
@@ -489,6 +489,10 @@ class BlinkAlertsCard extends HTMLElement {
     };
     vid.addEventListener("error", fallback);
     vid.addEventListener("loadedmetadata", paint);
+    vid.addEventListener("loadedmetadata", () => {
+      const startAt = Math.max(0, es - ws);
+      if (startAt > 0.2) vid.currentTime = Math.min(startAt, Math.max(0, (vid.duration || dur) - 0.5));
+    }, { once: true });
     const rangeUrl = vid.dataset.rangeurl;
     if (rangeUrl) {
       (async () => {
