@@ -154,7 +154,7 @@ class BlinkCardView(_BlinkView):
         return web.Response(
             body=body,
             content_type="text/javascript",
-            headers={"Cache-Control": "no-store", "Access-Control-Allow-Origin": "*"},
+            headers={"Cache-Control": "no-store"},
         )
 
 
